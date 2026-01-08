@@ -30,9 +30,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("ENCRYPTION_KEY is required")
 	}
 
-	// Проверяем, что ключ шифрования имеет правильную длину (16 байт для AES-128)
-	if len(config.EncryptionKey) != 16 {
-		return nil, fmt.Errorf("ENCRYPTION_KEY must be exactly 16 characters for AES-128")
+	// Проверяем, что ключ шифрования имеет правильную длину (32 байта для AES-256)
+	if len(config.EncryptionKey) != 32 {
+		return nil, fmt.Errorf("ENCRYPTION_KEY must be exactly 32 characters for AES-256")
 	}
 
 	return config, nil

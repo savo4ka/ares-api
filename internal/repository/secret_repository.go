@@ -24,7 +24,7 @@ func NewSecretRepository(db *database.DB) *SecretRepository {
 // Create создаёт новый секрет в базе данных
 func (r *SecretRepository) Create(secret *models.Secret) error {
 	query := `
-		INSERT INTO secrets (id, encrypted_content, iv, expires_at, created_at, is_accessed)
+		INSERT INTO secrets (id, encrypted_content, nonce, expires_at, created_at, is_accessed)
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
@@ -32,7 +32,7 @@ func (r *SecretRepository) Create(secret *models.Secret) error {
 		query,
 		secret.ID,
 		secret.EncryptedContent,
-		secret.IV,
+		secret.Nonce,
 		secret.ExpiresAt,
 		secret.CreatedAt,
 		secret.IsAccessed,
@@ -48,7 +48,7 @@ func (r *SecretRepository) Create(secret *models.Secret) error {
 // GetByID получает секрет по ID
 func (r *SecretRepository) GetByID(id string) (*models.Secret, error) {
 	query := `
-		SELECT id, encrypted_content, iv, expires_at, created_at, accessed_at, is_accessed
+		SELECT id, encrypted_content, nonce, expires_at, created_at, accessed_at, is_accessed
 		FROM secrets
 		WHERE id = $1
 	`
@@ -57,7 +57,7 @@ func (r *SecretRepository) GetByID(id string) (*models.Secret, error) {
 	err := r.db.QueryRow(query, id).Scan(
 		&secret.ID,
 		&secret.EncryptedContent,
-		&secret.IV,
+		&secret.Nonce,
 		&secret.ExpiresAt,
 		&secret.CreatedAt,
 		&secret.AccessedAt,

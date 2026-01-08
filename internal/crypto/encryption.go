@@ -14,19 +14,19 @@ type EncryptionService struct {
 	key []byte
 }
 
-// EncryptedData содержит зашифрованные данные и IV
+// EncryptedData содержит зашифрованные данные и nonce для GCM
 type EncryptedData struct {
-	Ciphertext string // base64-закодированный шифртекст
-	IV         string // base64-закодированный initialization vector
+	Ciphertext string // base64-закодированный шифртекст (включает authentication tag)
+	Nonce      string // base64-закодированный 12-byte nonce для AES-256-GCM
 }
 
 // NewEncryptionService создаёт новый сервис шифрования с заданным ключом
 func NewEncryptionService(key string) (*EncryptionService, error) {
 	keyBytes := []byte(key)
 
-	// Проверяем длину ключа для AES-128 (16 байт)
-	if len(keyBytes) != 16 {
-		return nil, fmt.Errorf("encryption key must be exactly 16 bytes for AES-128, got %d bytes", len(keyBytes))
+	// Проверяем длину ключа для AES-256 (32 байта)
+	if len(keyBytes) != 32 {
+		return nil, fmt.Errorf("encryption key must be exactly 32 bytes for AES-256, got %d bytes", len(keyBytes))
 	}
 
 	return &EncryptionService{
@@ -34,7 +34,7 @@ func NewEncryptionService(key string) (*EncryptionService, error) {
 	}, nil
 }
 
-// Encrypt шифрует plaintext с использованием AES-128-CBC
+// Encrypt шифрует plaintext с использованием AES-256-GCM
 func (e *EncryptionService) Encrypt(plaintext string) (*EncryptedData, error) {
 	plaintextBytes := []byte(plaintext)
 
@@ -44,30 +44,30 @@ func (e *EncryptionService) Encrypt(plaintext string) (*EncryptedData, error) {
 		return nil, fmt.Errorf("failed to create cipher: %w", err)
 	}
 
-	// Добавляем PKCS7 padding
-	plaintextBytes = pkcs7Pad(plaintextBytes, aes.BlockSize)
-
-	// Генерируем случайный IV (initialization vector)
-	iv := make([]byte, aes.BlockSize)
-	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
-		return nil, fmt.Errorf("failed to generate IV: %w", err)
+	// Создаём GCM mode
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create GCM: %w", err)
 	}
 
-	// Создаём CBC mode encrypter
-	mode := cipher.NewCBCEncrypter(block, iv)
+	// Генерируем случайный 12-byte nonce (рекомендация NIST для GCM)
+	nonce := make([]byte, gcm.NonceSize()) // NonceSize() возвращает 12 для стандартного GCM
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, fmt.Errorf("failed to generate nonce: %w", err)
+	}
 
-	// Шифруем данные
-	ciphertext := make([]byte, len(plaintextBytes))
-	mode.CryptBlocks(ciphertext, plaintextBytes)
+	// Шифруем данные с использованием Seal
+	// Seal автоматически добавляет 16-byte authentication tag в конец ciphertext
+	ciphertext := gcm.Seal(nil, nonce, plaintextBytes, nil)
 
 	// Кодируем в base64 для хранения
 	return &EncryptedData{
 		Ciphertext: base64.StdEncoding.EncodeToString(ciphertext),
-		IV:         base64.StdEncoding.EncodeToString(iv),
+		Nonce:      base64.StdEncoding.EncodeToString(nonce),
 	}, nil
 }
 
-// Decrypt расшифровывает данные с использованием AES-128-CBC
+// Decrypt расшифровывает данные с использованием AES-256-GCM
 func (e *EncryptionService) Decrypt(encrypted *EncryptedData) (string, error) {
 	// Декодируем из base64
 	ciphertext, err := base64.StdEncoding.DecodeString(encrypted.Ciphertext)
@@ -75,9 +75,9 @@ func (e *EncryptionService) Decrypt(encrypted *EncryptedData) (string, error) {
 		return "", fmt.Errorf("failed to decode ciphertext: %w", err)
 	}
 
-	iv, err := base64.StdEncoding.DecodeString(encrypted.IV)
+	nonce, err := base64.StdEncoding.DecodeString(encrypted.Nonce)
 	if err != nil {
-		return "", fmt.Errorf("failed to decode IV: %w", err)
+		return "", fmt.Errorf("failed to decode nonce: %w", err)
 	}
 
 	// Создаём AES cipher block
@@ -86,64 +86,29 @@ func (e *EncryptionService) Decrypt(encrypted *EncryptedData) (string, error) {
 		return "", fmt.Errorf("failed to create cipher: %w", err)
 	}
 
-	// Проверяем длину IV
-	if len(iv) != aes.BlockSize {
-		return "", fmt.Errorf("invalid IV length: %d", len(iv))
-	}
-
-	// Проверяем, что ciphertext кратен размеру блока
-	if len(ciphertext)%aes.BlockSize != 0 {
-		return "", fmt.Errorf("ciphertext is not a multiple of block size")
-	}
-
-	// Создаём CBC mode decrypter
-	mode := cipher.NewCBCDecrypter(block, iv)
-
-	// Расшифровываем данные
-	plaintext := make([]byte, len(ciphertext))
-	mode.CryptBlocks(plaintext, ciphertext)
-
-	// Убираем PKCS7 padding
-	plaintext, err = pkcs7Unpad(plaintext, aes.BlockSize)
+	// Создаём GCM mode
+	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", fmt.Errorf("failed to unpad: %w", err)
+		return "", fmt.Errorf("failed to create GCM: %w", err)
+	}
+
+	// Проверяем длину nonce
+	if len(nonce) != gcm.NonceSize() {
+		return "", fmt.Errorf("invalid nonce length: got %d, expected %d", len(nonce), gcm.NonceSize())
+	}
+
+	// Проверяем минимальный размер ciphertext (должен включать auth tag)
+	if len(ciphertext) < gcm.Overhead() {
+		return "", fmt.Errorf("ciphertext too short: must be at least %d bytes", gcm.Overhead())
+	}
+
+	// Расшифровываем данные с использованием Open
+	// Open автоматически проверяет authentication tag
+	// Если данные были изменены или tag неверен, вернёт ошибку
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return "", fmt.Errorf("decryption failed (authentication failed or corrupted data): %w", err)
 	}
 
 	return string(plaintext), nil
-}
-
-// pkcs7Pad добавляет PKCS7 padding к данным
-func pkcs7Pad(data []byte, blockSize int) []byte {
-	padding := blockSize - (len(data) % blockSize)
-	padText := make([]byte, padding)
-	for i := range padText {
-		padText[i] = byte(padding)
-	}
-	return append(data, padText...)
-}
-
-// pkcs7Unpad убирает PKCS7 padding из данных
-func pkcs7Unpad(data []byte, blockSize int) ([]byte, error) {
-	length := len(data)
-	if length == 0 {
-		return nil, fmt.Errorf("data is empty")
-	}
-
-	if length%blockSize != 0 {
-		return nil, fmt.Errorf("data length is not a multiple of block size")
-	}
-
-	padding := int(data[length-1])
-	if padding > blockSize || padding == 0 {
-		return nil, fmt.Errorf("invalid padding")
-	}
-
-	// Проверяем, что все байты padding имеют правильное значение
-	for i := length - padding; i < length; i++ {
-		if data[i] != byte(padding) {
-			return nil, fmt.Errorf("invalid padding")
-		}
-	}
-
-	return data[:length-padding], nil
 }

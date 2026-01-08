@@ -65,7 +65,7 @@ func (h *SecretHandler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 	secret := &models.Secret{
 		ID:               uuid.New().String(),
 		EncryptedContent: encryptedData.Ciphertext,
-		IV:               encryptedData.IV,
+		Nonce:            encryptedData.Nonce,
 		ExpiresAt:        time.Now().Add(time.Duration(req.ExpirationHours) * time.Hour),
 		CreatedAt:        time.Now(),
 		IsAccessed:       false,
@@ -132,7 +132,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	// Расшифровываем контент
 	encryptedData := &crypto.EncryptedData{
 		Ciphertext: secret.EncryptedContent,
-		IV:         secret.IV,
+		Nonce:      secret.Nonce,
 	}
 
 	plaintext, err := h.encryptionService.Decrypt(encryptedData)

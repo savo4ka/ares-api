@@ -8,7 +8,7 @@ import (
 type Secret struct {
 	ID               string     `json:"id" db:"id"`
 	EncryptedContent string     `json:"-" db:"encrypted_content"`         // Зашифрованный контент (не отдаём в JSON)
-	IV               string     `json:"-" db:"iv"`                        // Initialization vector для расшифровки
+	Nonce            string     `json:"-" db:"nonce"`                     // 12-byte nonce для AES-256-GCM (не отдаём в JSON)
 	ExpiresAt        time.Time  `json:"expires_at" db:"expires_at"`       // Время истечения срока действия
 	CreatedAt        time.Time  `json:"created_at" db:"created_at"`       // Время создания
 	AccessedAt       *time.Time `json:"accessed_at,omitempty" db:"accessed_at"` // Время первого доступа (nullable)
