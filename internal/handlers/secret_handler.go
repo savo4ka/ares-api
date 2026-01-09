@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -38,17 +39,20 @@ func (h *SecretHandler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 
 	// Парсим JSON из тела запроса
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("ERROR: Failed to decode create secret request: %v", err)
 		respondWithError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
 	// Валидация
 	if req.Content == "" {
+		log.Printf("ERROR: Create secret request validation failed: empty content")
 		respondWithError(w, http.StatusBadRequest, "Content is required")
 		return
 	}
 
 	if req.ExpirationHours != 24 && req.ExpirationHours != 48 && req.ExpirationHours != 72 {
+		log.Printf("ERROR: Create secret request validation failed: invalid expiration_hours=%d", req.ExpirationHours)
 		respondWithError(w, http.StatusBadRequest, "Expiration hours must be 24, 48, or 72")
 		return
 	}
@@ -57,6 +61,7 @@ func (h *SecretHandler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 	encryptedData, err := h.encryptionService.Encrypt(req.Content)
 	if err != nil {
 		h.metrics.EncryptionErrorsTotal.Inc()
+		log.Printf("ERROR: Failed to encrypt secret: %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Failed to encrypt secret")
 		return
 	}
@@ -73,6 +78,7 @@ func (h *SecretHandler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 
 	// Сохраняем в базу данных
 	if err := h.repo.Create(secret); err != nil {
+		log.Printf("ERROR: Failed to save secret to database: %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Failed to create secret")
 		return
 	}
@@ -84,6 +90,9 @@ func (h *SecretHandler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 	if count, err := h.repo.GetActiveSecretsCount(); err == nil {
 		h.metrics.UpdateActiveSecretsGauge(count)
 	}
+
+	// Логируем успешное создание секрета (без ID)
+	log.Printf("INFO: Secret created successfully, expiration_hours=%d", req.ExpirationHours)
 
 	// Формируем URL для доступа к секрету
 	secretURL := fmt.Sprintf("%s/secret/%s", h.baseURL, secret.ID)
@@ -104,6 +113,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	id := vars["id"]
 
 	if id == "" {
+		log.Printf("ERROR: Get secret request failed: empty secret ID")
 		respondWithError(w, http.StatusBadRequest, "Secret ID is required")
 		return
 	}
@@ -111,6 +121,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	// Получаем секрет из БД
 	secret, err := h.repo.GetByID(id)
 	if err != nil {
+		log.Printf("ERROR: Secret not found in database: %v", err)
 		respondWithError(w, http.StatusNotFound, "Secret not found")
 		return
 	}
@@ -118,6 +129,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	// Проверяем, не истёк ли срок действия
 	if secret.IsExpired() {
 		h.metrics.SecretsExpiredReadTotal.Inc()
+		log.Printf("INFO: Attempt to read expired secret")
 		respondWithError(w, http.StatusGone, "Secret has expired")
 		return
 	}
@@ -125,6 +137,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	// Проверяем, не был ли уже прочитан
 	if secret.IsAccessed {
 		h.metrics.SecretsAlreadyReadTotal.Inc()
+		log.Printf("INFO: Attempt to read already accessed secret")
 		respondWithError(w, http.StatusGone, "Secret has already been accessed")
 		return
 	}
@@ -138,6 +151,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	plaintext, err := h.encryptionService.Decrypt(encryptedData)
 	if err != nil {
 		h.metrics.DecryptionErrorsTotal.Inc()
+		log.Printf("ERROR: Failed to decrypt secret: %v", err)
 		respondWithError(w, http.StatusInternalServerError, "Failed to decrypt secret")
 		return
 	}
@@ -145,7 +159,7 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	// Помечаем секрет как прочитанный
 	if err := h.repo.MarkAsAccessed(id); err != nil {
 		// Логируем ошибку, но не возвращаем пользователю, т.к. секрет уже расшифрован
-		fmt.Printf("Warning: failed to mark secret as accessed: %v\n", err)
+		log.Printf("WARNING: Failed to mark secret as accessed: %v", err)
 	}
 
 	// Инкрементируем метрику успешно прочитанных секретов
@@ -155,6 +169,9 @@ func (h *SecretHandler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	if count, err := h.repo.GetActiveSecretsCount(); err == nil {
 		h.metrics.UpdateActiveSecretsGauge(count)
 	}
+
+	// Логируем успешное чтение секрета (без ID)
+	log.Printf("INFO: Secret read successfully")
 
 	// Возвращаем расшифрованный контент
 	response := models.GetSecretResponse{
@@ -180,6 +197,7 @@ func respondWithError(w http.ResponseWriter, code int, message string) {
 func respondWithJSON(w http.ResponseWriter, code int, payload interface{}) {
 	response, err := json.Marshal(payload)
 	if err != nil {
+		log.Printf("ERROR: Failed to marshal JSON response: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		w.Write([]byte(`{"error":"Internal server error"}`))
 		return
