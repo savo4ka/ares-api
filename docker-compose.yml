@@ -21,33 +21,15 @@ services:
     networks:
       - ares-service
 
-  ares-ui:
-    image: ghcr.io/savo4ka/ares-ui:latest
-    container_name: ares-ui
-    restart: always
-    ports:
-      - "80:80"  # Слушаем только на localhost
-    depends_on:
-      ares-api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
-    networks:
-      - ares-service
   # Ares API приложение
   ares-api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: ghcr.io/savo4ka/ares-api:latest
+    image: ghcr.io/savo4ka/ares-api:latest
+    container_name: ares-api
     restart: unless-stopped
     environment:
       SERVER_PORT: 8080
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ares_db?sslmode=disable
+      # Для генерации: openssl rand -base64 32 | cut -c1-32
       ENCRYPTION_KEY: CHANGE_ME_16CHAR  # ВАЖНО: Измените для production!
       ALLOWED_ORIGINS: "*"
     ports:
@@ -110,7 +92,7 @@ services:
       - monitoring
 
 networks:
-  ares-network:
+  ares-service:
     driver: bridge
     name: ares-service
     external: false

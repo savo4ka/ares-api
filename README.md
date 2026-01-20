@@ -118,10 +118,12 @@ ALLOWED_ORIGINS=http://localhost:3000
 go mod download
 ```
 
-### Шаг 6: Запуск сервера
+### Шаг 6: Сборка и запуск сервера
 
 ```bash
-go run cmd/server/main.go
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o ares-api cmd/server/main.go
+chmod +x ares-api
+./ares-api
 ```
 
 Сервер запустится на `http://localhost:8080`
@@ -342,16 +344,16 @@ go build -o bin/ares-api cmd/server/main.go
 
 ```bash
 # Запуск всех сервисов
-docker-compose up -d
+docker compose up -d
 
 # Запуск с мониторингом (Prometheus + Grafana)
-docker-compose --profile monitoring up -d
+docker compose --profile monitoring up -d
 
 # Остановка
-docker-compose down
+docker compose down
 
 # Остановка с удалением volumes
-docker-compose down -v
+docker compose down -v
 ```
 
 После запуска:
@@ -430,57 +432,6 @@ docker run --rm \
 
 6. **Мониторинг**: Настройте Prometheus + Grafana для отслеживания метрик
 
-### Пример docker-compose для production
-
-```yaml
-version: '3.8'
-
-services:
-  app:
-    image: ghcr.io/savo4ka/ares-api:latest
-    restart: always
-    environment:
-      SERVER_PORT: 8080
-      DATABASE_URL: postgresql://user:${DB_PASSWORD}@postgres:5432/ares_db?sslmode=require
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
-      ALLOWED_ORIGINS: https://yourdomain.com
-    depends_on:
-      - postgres
-    networks:
-      - internal
-
-  postgres:
-    image: postgres:16-alpine
-    restart: always
-    environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ares_db
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - internal
-
-  nginx:
-    image: nginx:alpine
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
-    depends_on:
-      - app
-    networks:
-      - internal
-
-networks:
-  internal:
-
-volumes:
-  postgres_data:
-```
-
 ### CI/CD
 
 Проект использует GitHub Actions для автоматической сборки и публикации Docker образов:
@@ -495,10 +446,6 @@ Workflow автоматически:
 - Использует build cache для ускорения сборки
 - Добавляет метаданные и labels
 
-## Лицензия
-
-MIT
-
 ## Контакты
 
-GitHub: [savo4ka/ares-api](https://github.com/savo4ka/ares-api)
+Email: praslov007@gmail.com
