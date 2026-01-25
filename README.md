@@ -449,3 +449,7 @@ Workflow автоматически:
 ## Контакты
 
 Email: praslov007@gmail.com
+
+## Донат
+
+https://t.me/tribute/app?startapp=duPf
